@@ -1,4 +1,4 @@
-# App + PostgreSQL. Copy .env.example to .env first; DB_PASSWORD has no default on purpose.
+# App + PostgreSQL + Redis. Copy .env.example to .env first; DB_PASSWORD has no default on purpose.
 #   docker compose up --build
 #   curl localhost:8080/health
 services:
@@ -18,16 +18,29 @@ services:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped
 
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://db:5432/advising
       DB_USERNAME: ${DB_USERNAME:-advising}
       DB_PASSWORD: ${DB_PASSWORD}
       APP_ENV: docker
+      SLOT_CACHE_ENABLED: "true"
+      SPRING_DATA_REDIS_HOST: redis
       NOTIFICATION_MOCK_MODE: ${NOTIFICATION_MOCK_MODE:-UP}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       REMINDERS_ENABLED: ${REMINDERS_ENABLED:-true}

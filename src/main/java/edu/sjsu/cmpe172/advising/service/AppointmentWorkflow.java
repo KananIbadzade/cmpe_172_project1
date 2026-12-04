@@ -24,14 +24,17 @@ public class AppointmentWorkflow {
     private final AppointmentService appointmentService;
     private final AppointmentNotifier notifier;
     private final BookingMetrics metrics;
+    private final AvailableSlotPages availablePages;
 
     public AppointmentWorkflow(
             AppointmentService appointmentService,
             AppointmentNotifier notifier,
-            BookingMetrics metrics) {
+            BookingMetrics metrics,
+            AvailableSlotPages availablePages) {
         this.appointmentService = appointmentService;
         this.notifier = notifier;
         this.metrics = metrics;
+        this.availablePages = availablePages;
     }
 
     public Appointment book(long slotId, long customerId, String notes) {
@@ -49,6 +52,7 @@ public class AppointmentWorkflow {
             throw ex;
         }
 
+        availablePages.evict();
         log.info("booking committed appointmentId={} slotId={} customerId={}",
                 appointment.id(), slotId, customerId);
         notifier.bookingConfirmed(appointment);
@@ -57,6 +61,7 @@ public class AppointmentWorkflow {
 
     public Appointment cancel(long appointmentId, long customerId) {
         Appointment appointment = appointmentService.cancel(appointmentId, customerId);
+        availablePages.evict();
         log.info("cancellation committed appointmentId={} slotId={} customerId={}",
                 appointment.id(), appointment.slotId(), customerId);
         notifier.bookingCancelled(appointment);

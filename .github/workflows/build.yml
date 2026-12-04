@@ -24,11 +24,21 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     env:
       DB_URL: jdbc:postgresql://localhost:5432/advising
       DB_USERNAME: advising
       DB_PASSWORD: advising-ci
+      TEST_SLOT_CACHE: "true"
 
     steps:
       - uses: actions/checkout@v5
@@ -68,10 +78,12 @@ jobs:
 
       - name: Book a slot
         run: |
+          curl -fs http://localhost:8080/api/slots | jq -e '.items | any(.id == 2)'
           curl -fs -c student.txt -H 'Content-Type: application/json' \
             -d '{"email":"sam.rivera@sjsu.edu","password":"password123"}' http://localhost:8080/login
           curl -fs -b student.txt -H 'Content-Type: application/json' \
             -d '{"slotId":2,"notes":"persistence check"}' http://localhost:8080/api/student/appointments
+          curl -fs http://localhost:8080/api/slots | jq -e '.items | all(.id != 2)'
 
       - name: Restart the stack (keeps the named volume)
         run: |
