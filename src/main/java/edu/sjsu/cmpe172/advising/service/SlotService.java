@@ -10,6 +10,7 @@ import edu.sjsu.cmpe172.advising.service.exception.ForbiddenException;
 import edu.sjsu.cmpe172.advising.service.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -27,10 +28,13 @@ public class SlotService {
 
     private final SlotJdbcRepository slotRepository;
     private final ServiceJdbcRepository serviceRepository;
+    private final AvailableSlotPages availablePages;
 
-    public SlotService(SlotJdbcRepository slotRepository, ServiceJdbcRepository serviceRepository) {
+    public SlotService(SlotJdbcRepository slotRepository, ServiceJdbcRepository serviceRepository,
+                       AvailableSlotPages availablePages) {
         this.slotRepository = slotRepository;
         this.serviceRepository = serviceRepository;
+        this.availablePages = availablePages;
     }
 
     public SlotPageResponse listAvailableSlots(
@@ -44,16 +48,12 @@ public class SlotService {
             throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE);
         }
 
-        OffsetDateTime now = OffsetDateTime.now();
-        long totalItems = slotRepository.countAvailable(providerId, serviceId, date, now);
-        int offset = pageNumber * pageSize;
-        List<SlotResponse> items = slotRepository
-                .findAvailable(providerId, serviceId, date, now, pageSize, offset)
-                .stream()
-                .map(SlotService::toResponse)
-                .toList();
-        int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / pageSize);
-        return new SlotPageResponse(items, pageNumber, pageSize, totalItems, totalPages);
+        var result = availablePages.cached(providerId, serviceId, date, pageNumber, pageSize);
+        // The first matching slot can shift every page when it starts, even if this page never showed it.
+        if (availablePages.hasStarted(result)) {
+            return availablePages.load(providerId, serviceId, date, pageNumber, pageSize).result();
+        }
+        return result.result();
     }
 
     public SlotResponse getSlot(long id) {
@@ -66,6 +66,7 @@ public class SlotService {
         return slotRepository.findByProviderId(providerId);
     }
 
+    @CacheEvict(cacheNames = AvailableSlotPages.CACHE_NAME, allEntries = true)
     public AvailabilitySlot createSlot(
             long providerId, long serviceId, OffsetDateTime start, OffsetDateTime end) {
         if (start == null || end == null || !end.isAfter(start)) {
@@ -83,6 +84,7 @@ public class SlotService {
         }
     }
 
+    @CacheEvict(cacheNames = AvailableSlotPages.CACHE_NAME, allEntries = true)
     public void removeUnbookedSlot(long slotId, long providerId) {
         AvailabilitySlot slot = slotRepository.findById(slotId)
                 .orElseThrow(() -> new ResourceNotFoundException("Slot", slotId));
@@ -98,7 +100,7 @@ public class SlotService {
         log.info("slot removed slotId={} providerId={}", slotId, providerId);
     }
 
-    private static SlotResponse toResponse(AvailabilitySlot slot) {
+    static SlotResponse toResponse(AvailabilitySlot slot) {
         return new SlotResponse(
                 slot.id(),
                 slot.providerId(),

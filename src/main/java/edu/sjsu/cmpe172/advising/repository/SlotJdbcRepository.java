@@ -46,13 +46,16 @@ public class SlotJdbcRepository {
         return jdbcTemplate.query(sql.toString(), ROW_MAPPER, args.toArray());
     }
 
-    public long countAvailable(Long providerId, Long serviceId, LocalDate date, OffsetDateTime now) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM availability_slots ").append(AVAILABLE);
+    public record Availability(long total, OffsetDateTime firstStart) {}
+
+    public Availability summarizeAvailable(Long providerId, Long serviceId, LocalDate date, OffsetDateTime now) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*), MIN(start_time) FROM availability_slots ")
+                .append(AVAILABLE);
         List<Object> args = new ArrayList<>();
         args.add(now);
         appendFilters(sql, args, providerId, serviceId, date);
-        Long count = jdbcTemplate.queryForObject(sql.toString(), Long.class, args.toArray());
-        return count == null ? 0L : count;
+        return jdbcTemplate.queryForObject(sql.toString(),
+                (rs, row) -> new Availability(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)), args.toArray());
     }
 
     public Optional<AvailabilitySlot> findById(long id) {

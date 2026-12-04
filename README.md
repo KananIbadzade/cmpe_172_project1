@@ -221,13 +221,27 @@ psql -U advising -d advising -c "DROP SCHEMA public CASCADE; CREATE SCHEMA publi
 
 ```bash
 cp .env.example .env            # then set DB_PASSWORD
-docker compose up --build       # app on http://localhost:8080, PostgreSQL inside compose
+docker compose up --build       # app on http://localhost:8080, PostgreSQL and Redis inside Compose
 curl localhost:8080/health
 docker compose down             # data is kept in the named volume `pgdata`
 docker compose down -v          # also deletes the volume (fresh database next time)
 ```
 
-PostgreSQL data lives in the named volume `pgdata`, so bookings survive `docker compose down` / `up` and container restarts. CI proves it: it books a slot, restarts the stack, and checks the booking is still there. The app waits for the database healthcheck before starting and restarts on failure. Logs are JSON (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
+PostgreSQL data lives in the named volume `pgdata`, so bookings survive `docker compose down` / `up` and container restarts. CI proves it: it books a slot, restarts the stack, and checks the booking is still there. The app waits for PostgreSQL and Redis to be healthy before starting. Logs are JSON (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
+
+### Honors track: Redis availability cache
+
+Compose enables Redis for public availability pages. Spring Cache stores each filter and page combination in memory for up to 30 seconds. A cached page is bypassed as soon as its earliest matching slot starts, even when that slot was on an earlier page. Booking, cancellation, publishing, and removing a slot clear the cached pages after the database change succeeds. PostgreSQL still locks the slot and decides whether it can be booked.
+
+To see the cache fill, request the same page twice and look for its Redis key:
+
+```bash
+curl -fs 'http://localhost:8080/api/slots?providerId=1&page=0&size=5'
+curl -fs 'http://localhost:8080/api/slots?providerId=1&page=0&size=5'
+docker compose exec redis redis-cli --scan --pattern 'advising:v1:availableSlots::*'
+```
+
+Plain Maven runs use PostgreSQL directly. To enable the cache with a local Redis server, run with `SLOT_CACHE_ENABLED=true`. CI starts Redis and sets `TEST_SLOT_CACHE=true` to run the Redis integration tests.
 
 ## Web UI
 
