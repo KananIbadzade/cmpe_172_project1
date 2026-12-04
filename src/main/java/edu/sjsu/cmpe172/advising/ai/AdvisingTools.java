@@ -187,7 +187,7 @@ public class AdvisingTools {
         return "Advisors (id = name): " + advisors + "\nServices (id = name): " + services;
     }
 
-    /** Free slots that have not started, earliest first. SlotService does not exclude past slots. */
+    /** Free slots that have not started, earliest first. */
     private List<SlotInfo> upcomingSlots(
             LocalDate from, LocalDate to, Long serviceId, Long providerId, int limit) {
         OffsetDateTime now = OffsetDateTime.now(clock);

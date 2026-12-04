@@ -87,11 +87,10 @@ public class AppointmentJdbcRepository {
         return key.longValue();
     }
 
-    public void updateStatus(long id, AppointmentStatus status) {
-        jdbcTemplate.update(
-                "UPDATE appointments SET status = ? WHERE id = ?",
-                status.name(),
-                id);
+    public boolean cancelBooked(long id) {
+        return jdbcTemplate.update(
+                "UPDATE appointments SET status = 'CANCELLED' WHERE id = ? AND status = 'BOOKED'",
+                id) > 0;
     }
 
     /** BOOKED appointments starting in (from, to] whose reminder has not been delivered yet. */

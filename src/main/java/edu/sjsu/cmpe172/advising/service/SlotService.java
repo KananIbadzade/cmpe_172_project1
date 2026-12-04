@@ -44,10 +44,11 @@ public class SlotService {
             throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE);
         }
 
-        long totalItems = slotRepository.countAvailable(providerId, serviceId, date);
+        OffsetDateTime now = OffsetDateTime.now();
+        long totalItems = slotRepository.countAvailable(providerId, serviceId, date, now);
         int offset = pageNumber * pageSize;
         List<SlotResponse> items = slotRepository
-                .findAvailable(providerId, serviceId, date, pageSize, offset)
+                .findAvailable(providerId, serviceId, date, now, pageSize, offset)
                 .stream()
                 .map(SlotService::toResponse)
                 .toList();
@@ -82,7 +83,7 @@ public class SlotService {
         }
     }
 
-    public void deleteUnbookedSlot(long slotId, long providerId) {
+    public void removeUnbookedSlot(long slotId, long providerId) {
         AvailabilitySlot slot = slotRepository.findById(slotId)
                 .orElseThrow(() -> new ResourceNotFoundException("Slot", slotId));
         if (slot.providerId() != providerId) {
@@ -91,7 +92,7 @@ public class SlotService {
         if (slot.booked()) {
             throw new BadRequestException("Booked slots cannot be removed");
         }
-        if (!slotRepository.deleteUnbooked(slotId, providerId)) {
+        if (!slotRepository.withdrawUnbooked(slotId, providerId)) {
             throw new BadRequestException("Slot could not be removed");
         }
         log.info("slot removed slotId={} providerId={}", slotId, providerId);

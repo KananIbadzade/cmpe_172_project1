@@ -255,7 +255,7 @@ public class UiPageController {
         SessionUser user = SessionAuth.requireRole(request.getSession(false), UserRole.ADVISOR);
         Provider provider = requireProvider(user.id());
         try {
-            slotService.deleteUnbookedSlot(id, provider.id());
+            slotService.removeUnbookedSlot(id, provider.id());
             redirectAttributes.addFlashAttribute("message", "Slot removed.");
         } catch (Exception ex) {
             redirectAttributes.addFlashAttribute("error", userMessage(ex));

@@ -12,10 +12,17 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,6 +63,26 @@ class AppointmentEndpointTests {
     }
 
     @Test
+    void bookingPastSlotReturns400AndCreatesNoAppointment() throws Exception {
+        jdbcTemplate.update("""
+                UPDATE availability_slots
+                SET start_time = CURRENT_TIMESTAMP - INTERVAL '3 hours',
+                    end_time = CURRENT_TIMESTAMP - INTERVAL '2 hours'
+                WHERE id = 2
+                """);
+
+        mockMvc.perform(post("/api/student/appointments")
+                        .session(login(ALEX))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotId\":2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Slot 2 has already started"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM appointments WHERE slot_id = 2", Integer.class)).isZero();
+    }
+
+    @Test
     @Transactional
     void bookingAlreadyTakenSlotReturns409() throws Exception {
         MockHttpSession session = login(ALEX);
@@ -84,6 +111,43 @@ class AppointmentEndpointTests {
         Boolean booked = jdbcTemplate.queryForObject(
                 "SELECT is_booked FROM availability_slots WHERE id = 1", Boolean.class);
         assertThat(booked).isFalse();
+    }
+
+    @Test
+    void advisorCanRemoveReopenedSlotAndPublishTheSameTimeAgain() throws Exception {
+        MockHttpSession student = login(ALEX);
+        MockHttpSession advisor = login("maria.chen@sjsu.edu");
+        mockMvc.perform(post("/api/student/appointments/1/cancel").session(student))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/slots").param("size", "50"))
+                .andExpect(jsonPath("$.items[*].id", hasItem(1)));
+
+        mockMvc.perform(post("/advisor/slots/1/remove").session(advisor))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Slot removed."));
+        mockMvc.perform(get("/api/slots").param("size", "50"))
+                .andExpect(jsonPath("$.items[*].id", not(hasItem(1))));
+        mockMvc.perform(get("/api/slots/1"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/student/appointments")
+                        .session(student)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotId\":1}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/student/appointments").session(student))
+                .andExpect(jsonPath("$[?(@.id == 1)].status", hasItem("CANCELLED")));
+
+        OffsetDateTime start = jdbcTemplate.queryForObject(
+                "SELECT start_time FROM availability_slots WHERE id = 1",
+                (rs, rowNum) -> rs.getObject("start_time", OffsetDateTime.class));
+        ZoneId zone = ZoneId.systemDefault();
+        DateTimeFormatter fieldFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
+        mockMvc.perform(post("/advisor/slots").session(advisor)
+                        .param("serviceId", "1")
+                        .param("startTime", start.atZoneSameInstant(zone).format(fieldFormat))
+                        .param("endTime", start.plusMinutes(30).atZoneSameInstant(zone).format(fieldFormat)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("message", "Slot published."));
     }
 
     @Test
