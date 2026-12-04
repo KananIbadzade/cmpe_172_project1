@@ -6,14 +6,17 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +31,9 @@ class SlotEndpointTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void homeReturnsSystemStatus() throws Exception {
@@ -56,6 +62,21 @@ class SlotEndpointTests {
                 .andExpect(jsonPath("$.items[0].startTime").isString())
                 .andExpect(jsonPath("$.items[0].endTime").isString())
                 .andExpect(jsonPath("$.items[0].createdAt").doesNotExist());
+    }
+
+    @Test
+    void listSlotsExcludesPastUnbookedSlotsFromResultsAndCount() throws Exception {
+        jdbcTemplate.update("""
+                UPDATE availability_slots
+                SET start_time = CURRENT_TIMESTAMP - INTERVAL '3 hours',
+                    end_time = CURRENT_TIMESTAMP - INTERVAL '2 hours'
+                WHERE id = 2
+                """);
+
+        mockMvc.perform(get("/api/slots").param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(SEEDED_AVAILABLE_SLOTS - 1))
+                .andExpect(jsonPath("$.items[*].id", not(hasItem(2))));
     }
 
     @Test

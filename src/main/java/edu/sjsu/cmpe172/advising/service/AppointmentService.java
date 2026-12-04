@@ -63,6 +63,9 @@ public class AppointmentService {
         if (slot.booked()) {
             throw new SlotConflictException("Slot " + slotId + " is already booked");
         }
+        if (!slot.startTime().isAfter(OffsetDateTime.now())) {
+            throw new BadRequestException("Slot " + slotId + " has already started");
+        }
 
         try {
             long appointmentId = appointmentRepository.insert(
@@ -101,7 +104,9 @@ public class AppointmentService {
         slotRepository.findByIdForUpdate(appointment.slotId())
                 .orElseThrow(() -> new ResourceNotFoundException("Slot", appointment.slotId()));
 
-        appointmentRepository.updateStatus(appointmentId, AppointmentStatus.CANCELLED);
+        if (!appointmentRepository.cancelBooked(appointmentId)) {
+            throw new BadRequestException("Only BOOKED appointments can be cancelled");
+        }
         slotRepository.setBooked(appointment.slotId(), false);
 
         return appointmentRepository.findById(appointmentId)

@@ -25,6 +25,7 @@ public class SlotJdbcRepository {
             SELECT id, provider_id, service_id, start_time, end_time, is_booked, created_at
             FROM availability_slots
             """;
+    private static final String AVAILABLE = "WHERE is_booked = FALSE AND withdrawn_at IS NULL AND start_time > ?";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -33,10 +34,11 @@ public class SlotJdbcRepository {
     }
 
     public List<AvailabilitySlot> findAvailable(
-            Long providerId, Long serviceId, LocalDate date, int limit, int offset) {
+            Long providerId, Long serviceId, LocalDate date, OffsetDateTime now, int limit, int offset) {
         StringBuilder sql = new StringBuilder(SELECT_SLOT);
-        sql.append("WHERE is_booked = FALSE");
+        sql.append(AVAILABLE);
         List<Object> args = new ArrayList<>();
+        args.add(now);
         appendFilters(sql, args, providerId, serviceId, date);
         sql.append(" ORDER BY start_time, id LIMIT ? OFFSET ?");
         args.add(limit);
@@ -44,24 +46,24 @@ public class SlotJdbcRepository {
         return jdbcTemplate.query(sql.toString(), ROW_MAPPER, args.toArray());
     }
 
-    public long countAvailable(Long providerId, Long serviceId, LocalDate date) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT COUNT(*) FROM availability_slots WHERE is_booked = FALSE");
+    public long countAvailable(Long providerId, Long serviceId, LocalDate date, OffsetDateTime now) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM availability_slots ").append(AVAILABLE);
         List<Object> args = new ArrayList<>();
+        args.add(now);
         appendFilters(sql, args, providerId, serviceId, date);
         Long count = jdbcTemplate.queryForObject(sql.toString(), Long.class, args.toArray());
         return count == null ? 0L : count;
     }
 
     public Optional<AvailabilitySlot> findById(long id) {
-        return jdbcTemplate.query(SELECT_SLOT + "WHERE id = ?", ROW_MAPPER, id)
+        return jdbcTemplate.query(SELECT_SLOT + "WHERE id = ? AND withdrawn_at IS NULL", ROW_MAPPER, id)
                 .stream()
                 .findFirst();
     }
 
     public List<AvailabilitySlot> findByProviderId(long providerId) {
         return jdbcTemplate.query(
-                SELECT_SLOT + "WHERE provider_id = ? ORDER BY start_time, id",
+                SELECT_SLOT + "WHERE provider_id = ? AND withdrawn_at IS NULL ORDER BY start_time, id",
                 ROW_MAPPER,
                 providerId);
     }
@@ -72,7 +74,7 @@ public class SlotJdbcRepository {
      */
     public Optional<AvailabilitySlot> findByIdForUpdate(long id) {
         return jdbcTemplate.query(
-                SELECT_SLOT + "WHERE id = ? FOR UPDATE",
+                SELECT_SLOT + "WHERE id = ? AND withdrawn_at IS NULL FOR UPDATE",
                 ROW_MAPPER,
                 id)
                 .stream()
@@ -109,12 +111,13 @@ public class SlotJdbcRepository {
         return key.longValue();
     }
 
-    /** Deletes an unbooked slot owned by the provider. Returns false if nothing deleted. */
-    public boolean deleteUnbooked(long slotId, long providerId) {
+    /** Removes an unbooked slot from the schedule and keeps it available to appointment history. */
+    public boolean withdrawUnbooked(long slotId, long providerId) {
         int rows = jdbcTemplate.update(
                 """
-                DELETE FROM availability_slots
-                WHERE id = ? AND provider_id = ? AND is_booked = FALSE
+                UPDATE availability_slots
+                SET withdrawn_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND provider_id = ? AND is_booked = FALSE AND withdrawn_at IS NULL
                 """,
                 slotId,
                 providerId);

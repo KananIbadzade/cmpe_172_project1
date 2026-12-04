@@ -205,8 +205,9 @@ The schema is managed by Flyway migrations in `src/main/resources/db/migration`:
 | `V2__seed_demo_data.sql`  | Demo users, slots, bookings |
 | `V3__add_reminder_sent_at.sql` | `appointments.reminder_sent_at` for the reminder agent |
 | `V4__chat_memory.sql`     | `spring_ai_chat_memory` table for saved chat history |
+| `V5__withdraw_availability_slots.sql` | Withdraw slots while preserving appointment history |
 
-Each migration runs once and is recorded in `flyway_schema_history`; later startups apply only new migrations, so **bookings survive restarts**. Schema changes go in a new `V5__…` file; never edit an applied migration.
+Each migration runs once and is recorded in `flyway_schema_history`; later startups apply only new migrations, so **bookings survive restarts**. Add a new migration for each schema change and keep applied migrations intact.
 
 Tests share the same database and reset it before each test with `src/test/resources/reset-data.sql` (`TRUNCATE … RESTART IDENTITY`) followed by the seed migration. Don't point tests at a database whose data you need.
 
